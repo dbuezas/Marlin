@@ -317,6 +317,7 @@ void menu_skip_static() {
  *   screen_items is the total number of items in the menu (set in goto_screen or after one screen draw pass)
  */
 void scroll_screen(const uint8_t limit, const bool is_menu) {
+  static int8_t last_menuIndex = menuIndex;
   ui.encoder_direction_menus();                                     // Menus may have a customized direction
   if (int32_t(ui.encoderPosition) < 0) ui.encoderPosition = 0;      // Negative encoder contrained to 0
   if (ui.first_page) {                                              // Once-per-screen logic:
@@ -345,6 +346,10 @@ void scroll_screen(const uint8_t limit, const bool is_menu) {
   }
   else
     menuTopIndex = menuIndex;                                       // Static screens scroll as a whole
+  if (menuIndex != last_menuIndex) {
+    BUZZ(2, 15000);
+    last_menuIndex = menuIndex;
+  }
 }
 
 /**
