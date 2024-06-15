@@ -36,7 +36,8 @@
 
 #include "../../../inc/MarlinConfig.h"
 
-#if HAS_U8GLIB_I2C_OLED
+// With LCD_I2C_CUSTOM_WIRE the same function comes from U8glib-HAL, using lib/custom_wire
+#if HAS_U8GLIB_I2C_OLED && DISABLED(LCD_I2C_CUSTOM_WIRE)
 
 #include <U8glib-HAL.h>
 

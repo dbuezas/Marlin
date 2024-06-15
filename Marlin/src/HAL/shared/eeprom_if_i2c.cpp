@@ -36,16 +36,11 @@
   SlowSoftWire eWire = SlowSoftWire(I2C_SDA_PIN, I2C_SCL_PIN, true);
 #else
   #include <Wire.h>
-  #define eWire Wire
+  SoftI2C eWire(I2C_SDA_PIN, I2C_SCL_PIN);
 #endif
 
 void eeprom_init() {
-  #if PINS_EXIST(I2C_SCL, I2C_SDA) && DISABLED(SOFT_I2C_EEPROM)
-    eWire.setSDA(I2C_SDA_PIN);
-    eWire.setSCL(I2C_SCL_PIN);
-  #endif
-
-  eWire.begin();
+  eWire.begin(); // SoftI2C gets its pins in the constructor
 }
 
 #if ENABLED(USE_SHARED_EEPROM)
