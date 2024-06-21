@@ -224,9 +224,17 @@
       #endif
     }
 
+    #if ENABLED(FAN_MULTIPLIER)
+      static float multiplier;        // Applied to every part cooling fan at output time
+      static bool locked;             // M106 / M107 ignored while locked
+      static uint8_t multiplied(const uint8_t s) { return s ? uint8_t(constrain(s * multiplier, 1.0f, 255.0f)) : 0; }
+      static void set_multiplier(const float m) { multiplier = m; sync_speeds(); }
+    #endif
+
     template<bool use_tail_speed>
     void sync(const millis_t &ms, const pin_t pin) {
-      const uint8_t target = TERN(HAS_TAIL_FAN_SPEED, use_tail_speed ? tail_speed : speed, speed);
+      uint8_t target = TERN(HAS_TAIL_FAN_SPEED, use_tail_speed ? tail_speed : speed, speed);
+      TERN_(FAN_MULTIPLIER, target = multiplied(target));
       const uint8_t out = kick_out(ms, target);
       #if ENABLED(FAN_SOFT_PWM)
         UNUSED(pin);
