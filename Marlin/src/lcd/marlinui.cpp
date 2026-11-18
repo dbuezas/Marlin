@@ -278,7 +278,9 @@ constexpr uint8_t epps = ENCODER_PULSES_PER_STEP;
 
 void MarlinUI::init() {
 
-  #if HAS_U8GLIB_I2C_OLED && PINS_EXIST(I2C_SCL, I2C_SDA) && DISABLED(SOFT_I2C_EEPROM)
+  #if ENABLED(LCD_I2C_CUSTOM_WIRE)
+    Wire.begin(DOGLCD_SDA_PIN, DOGLCD_SCL_PIN);   // lib/custom_wire SoftI2C on the LCD pins
+  #elif HAS_U8GLIB_I2C_OLED && PINS_EXIST(I2C_SCL, I2C_SDA) && DISABLED(SOFT_I2C_EEPROM)
     I2C_SET_PINS(Wire, pin_t(I2C_SDA_PIN), pin_t(I2C_SCL_PIN));
     Wire.begin();
   #endif
