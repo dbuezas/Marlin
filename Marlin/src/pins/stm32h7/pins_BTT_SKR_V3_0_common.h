@@ -46,7 +46,7 @@
 // Onboard I2C EEPROM
 #if SHALL_USE_EEPROM(I2C_EEPROM)
   #define I2C_EEPROM
-  #define SOFT_I2C_EEPROM                         // Force the use of Software I2C
+  // #define SOFT_I2C_EEPROM                         // Force the use of Software I2C
   #define I2C_SCL_PIN                       PA14
   #define I2C_SDA_PIN                       PA13
   #define MARLIN_EEPROM_SIZE             0x1000U  // 4K
