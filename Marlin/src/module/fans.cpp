@@ -37,6 +37,11 @@ Fan fans[FAN_COUNT] = { REPEAT(FAN_COUNT, _FANDEF) };
   bool Fan::paused; // = false
 #endif
 
+#if ENABLED(FAN_MULTIPLIER)
+  float Fan::multiplier = 1.0f;
+  bool Fan::locked; // = false
+#endif
+
 void Fan::init_pins() {
   #define _INIT(N) fans[N].init();
   REPEAT(FAN_COUNT, _INIT)

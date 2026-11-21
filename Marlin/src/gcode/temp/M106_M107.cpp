@@ -51,6 +51,9 @@
  *   I<index>  Material Preset index (if material presets are defined)
  *   S<int>    Speed between 0-255
  *   P<index>  Fan index, if more than one fan
+ *   L         Lock fan
+ *   U         Unlock fan
+ *   M<float>  Fan speed multiplier between 0.1 and 10
  *
  * With EXTRA_FAN_SPEED:
  *   T<int>  Restore/Use/Set Temporary Speed:
@@ -59,6 +62,17 @@
  *     T3-255  Set the speed for use with T2
  */
 void GcodeSuite::M106() {
+  #if ENABLED(FAN_MULTIPLIER)
+    if (parser.seen_test('U')) { Fan::locked = false; return; }
+    if (parser.seenval('M')) Fan::set_multiplier(parser.value_float());
+    const bool lock = parser.seen_test('L');
+    if (lock) Fan::locked = true;
+    else if (Fan::locked) return;                 // Locked: ignore speed changes
+    if (!parser.seen('S')) {                      // Only L and/or M given
+      if (lock || parser.seen('M')) return;
+    }
+  #endif
+
   const uint8_t pfan = parser.byteval('P', _ALT_P);
   if (pfan >= _CNT_P) return;
   if (FAN_IS_REDUNDANT(pfan)) return;
