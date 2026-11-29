@@ -97,7 +97,7 @@
  *
  * :[2400, 9600, 19200, 38400, 57600, 115200, 250000, 500000, 1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 8000000]
  */
-#define BAUDRATE 500000
+#define BAUDRATE 3000000   // UM2: the ESP3D WiFi module (ESP3D must be set to the same rate)
 
 #define BAUD_RATE_GCODE     // Enable G-code M575 to set the baud rate
 
