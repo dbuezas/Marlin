@@ -3078,7 +3078,7 @@
  * With BAUD_RATE_GCODE and SERIAL_PORT 3, 'M575 D0' turns it off until the next restart,
  * and 'M575 D1' turns it on, also without this option.
  */
-//#define SERIAL_RX_DMA_AT_START
+#define SERIAL_RX_DMA_AT_START   // UM2: ESP3D at 8 Mbaud
 
 /**
  * Set the number of proportional font spaces required to fill up a typical character space.
