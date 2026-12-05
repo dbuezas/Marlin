@@ -3078,7 +3078,7 @@
  * per byte is too slow. M575 D0 turns it off until the next restart or rate change.
  * Without this option it stays off until M575 D1.
  */
-//#define SERIAL_RX_DMA_AT_START
+#define SERIAL_RX_DMA_AT_START   // UM2: ESP3D at 8 Mbaud
 
 /**
  * Set the number of proportional font spaces required to fill up a typical character space.
