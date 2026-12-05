@@ -64,6 +64,10 @@
 #include "feature/pause.h"
 #include "sd/cardreader.h"
 
+#if ENABLED(BINARY_FILE_TRANSFER_SPI)
+  #include "HAL/STM32/SpiRxDma.h"
+#endif
+
 #include "lcd/marlinui.h"
 #if HAS_TOUCH_BUTTONS
   #include "lcd/touch/touch_buttons.h"
@@ -1395,6 +1399,10 @@ void setup() {
   #endif
 
   SETUP_RUN(hal.init_board());
+
+  #if ENABLED(BINARY_FILE_TRANSFER_SPI)
+    SETUP_RUN(spi_rx.begin());
+  #endif
 
   #if ENABLED(WIFISUPPORT)
     SETUP_RUN(esp_wifi_init());

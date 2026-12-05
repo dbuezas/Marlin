@@ -61,6 +61,14 @@
   #error "TEMP_SENSOR_SOC requires 'TEMP_SOC_PIN ATEMP' on STM32."
 #endif
 
+#if ENABLED(BINARY_FILE_TRANSFER_SPI)
+  #ifndef STM32H7xx
+    #error "BINARY_FILE_TRANSFER_SPI needs an STM32H7."
+  #elif !PIN_EXISTS(BINARY_FILE_TRANSFER_SPI_READY)
+    #error "BINARY_FILE_TRANSFER_SPI needs a BINARY_FILE_TRANSFER_SPI_READY_PIN."
+  #endif
+#endif
+
 /**
  * Check for common serial pin conflicts
  */

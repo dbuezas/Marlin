@@ -101,13 +101,9 @@ static inline void binary_stream_copy(uint8_t *dst, const uint8_t *src, size_t n
   #endif
 #endif
 
-inline bool bs_serial_data_available(const serial_index_t index) {
-  return SERIAL_IMPL.available(index);
-}
-
-inline int bs_read_serial(const serial_index_t index) {
-  return SERIAL_IMPL.read(index);
-}
+#if ENABLED(BINARY_FILE_TRANSFER_SPI)
+  #include "../HAL/STM32/SpiRxDma.h"
+#endif
 
 class SDFileTransferProtocol  {
 public:
@@ -469,6 +465,18 @@ public:
     return ((((cs >> 8) + cs_low) % 255) << 8) | cs_low;
   }
 
+  // Where the bytes of the current packet come from. With BINARY_FILE_TRANSFER_SPI a packet comes
+  // either by SPI or by serial, and it is picked while waiting for a packet: SPI when it has data.
+  // A host that only knows serial still works, and the bytes of one packet never mix.
+  #if ENABLED(BINARY_FILE_TRANSFER_SPI)
+    bool from_spi = false;
+    int src_available() { return from_spi ? spi_rx.available() : SERIAL_IMPL.available(card.transfer_port_index); }
+    int src_read() { return from_spi ? spi_rx.read() : SERIAL_IMPL.read(card.transfer_port_index); }
+  #else
+    int src_available() { return SERIAL_IMPL.available(card.transfer_port_index); }
+    int src_read() { return SERIAL_IMPL.read(card.transfer_port_index); }
+  #endif
+
   // read the next byte from the data stream keeping track of
   // whether the stream times out from data starvation
   // takes the data variable by reference in order to return status
@@ -477,8 +485,9 @@ public:
       stream_state = StreamState::PACKET_TIMEOUT;
       return false;
     }
-    if (!bs_serial_data_available(card.transfer_port_index)) return false;
-    data = bs_read_serial(card.transfer_port_index);
+    TERN_(BINARY_FILE_TRANSFER_SPI, if (stream_state == StreamState::PACKET_WAIT) from_spi = spi_rx.available() > 0);
+    if (src_available() <= 0) return false;
+    data = src_read();
     packet.max_wait.prime();
     silence.prime();
     return true;
@@ -566,7 +575,10 @@ public:
         case StreamState::PACKET_DATA: {
           // Take every byte that is there at once, with one checksum pass. Per byte, stream_read()
           // costs a timeout check and the port's available(), far more than the byte itself.
-          const int avail = SERIAL_IMPL.available(card.transfer_port_index);  // a count, not just "any?"
+          // By SPI the bytes are already in RAM: read them in place, as far as they lie in one piece.
+          const uint8_t *src = nullptr;
+          const int avail = TERN0(BINARY_FILE_TRANSFER_SPI, from_spi) ? int(TERN0(BINARY_FILE_TRANSFER_SPI, spi_rx.contiguous(src)))
+                                                                      : src_available();  // a count, not just "any?"
           if (avail <= 0) {
             if (packet.max_wait.elapsed()) stream_state = StreamState::PACKET_TIMEOUT;
             break;
@@ -582,10 +594,26 @@ public:
           const uint16_t n = _MIN(uint16_t(avail), want);
           uint32_t lo = packet.checksum & 0xFF, hi = packet.checksum >> 8;
           uint8_t * const dst = reinterpret_cast<uint8_t*>(&packet.buffer[buffer_next_index]);
-          for (uint16_t i = 0; i < n; i++) {
-            const uint8_t d = bs_read_serial(card.transfer_port_index);
-            dst[i] = d; lo += d; hi += lo;
+          if (src) {
+            // The ring is DMA memory, read without the D-cache: one load per word, not per byte.
+            uint16_t i = 0;
+            for (; i < n && (uintptr_t(src + i) & 3); i++) { const uint8_t d = src[i]; dst[i] = d; lo += d; hi += lo; }
+            for (; i + 4 <= n; i += 4) {
+              const uint32_t w = *reinterpret_cast<const uint32_t*>(src + i);
+              memcpy(dst + i, &w, 4);  // dst may be unaligned: one str on the M7
+              lo += w & 0xFF;         hi += lo;
+              lo += (w >> 8) & 0xFF;  hi += lo;
+              lo += (w >> 16) & 0xFF; hi += lo;
+              lo += w >> 24;          hi += lo;
+            }
+            for (; i < n; i++) { const uint8_t d = src[i]; dst[i] = d; lo += d; hi += lo; }
+            TERN_(BINARY_FILE_TRANSFER_SPI, spi_rx.consume(n));
           }
+          else
+            for (uint16_t i = 0; i < n; i++) {
+              const uint8_t d = src_read();
+              dst[i] = d; lo += d; hi += lo;
+            }
           packet.checksum = uint16_t(((hi % 255) << 8) | (lo % 255));
           packet.bytes_received += n;
           buffer_next_index += n;

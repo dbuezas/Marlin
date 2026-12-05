@@ -27,6 +27,10 @@
 #include "../gcode.h"
 #include "../../sd/cardreader.h"
 
+#if ENABLED(BINARY_FILE_TRANSFER_SPI)
+  #include "../../HAL/STM32/SpiRxDma.h"
+#endif
+
 #if HAS_MULTI_SERIAL
   #include "../queue.h"
 #endif
@@ -55,6 +59,7 @@ void GcodeSuite::M28() {
     // Binary transfer mode
     if ((card.flag.binary_mode = binary_mode)) {
       SERIAL_ECHO_MSG("Switching to Binary Protocol");
+      TERN_(BINARY_FILE_TRANSFER_SPI, spi_rx.flush());  // drop what came by SPI outside a transfer
       TERN_(HAS_MULTI_SERIAL, card.transfer_port_index = queue.ring_buffer.command_port().index);
     }
     else
