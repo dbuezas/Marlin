@@ -2188,7 +2188,7 @@
      * slave (PB12 NSS, PB13 SCK, PB15 MOSI) and DMA1 stream 7. A pin (the module's IO4 on
      * the BTT SKR 3) goes high once the SPI is ready, so the host knows it may use it.
      */
-    //#define BINARY_FILE_TRANSFER_SPI
+    #define BINARY_FILE_TRANSFER_SPI  // UM2: ESP3D sends the upload packets by SPI
     #if ENABLED(BINARY_FILE_TRANSFER_SPI)
       //#define BINARY_FILE_TRANSFER_SPI_READY_PIN PB11  // Default: the board's, e.g. ESP-IO4 on the BTT SKR 3
     #endif
