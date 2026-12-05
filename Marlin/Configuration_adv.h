@@ -2147,6 +2147,7 @@
    *   STM32H7 (400-550 MHz, 564 KB)    | 8000000      | 4096         | 32768           | on
    * (1) Try higher rates and keep the highest with no resent packets. A slow board loses bytes that come
    *     while it is busy (SD writes, steppers), and every resent packet costs more than the speed.
+   * SPI (BINARY_FILE_TRANSFER_SPI, below) is always faster than serial when the board has it.
    * The decoders use integers only, so the FPU does not matter; the link does. The slower the link, the
    * more a compressed upload gains. gcode-compress 0.6 or later (pip install gcode-compress, with an
    * OrcaSlicer plugin) makes the files. Without _GCODE_DELTA, Marlin refuses them and says so. A 3DBenchy:
@@ -2173,6 +2174,18 @@
      * write, much faster than one block at a time. 32 KB is one FAT cluster on most cards.
      */
     //#define BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 16384
+
+    /**
+     * Also take the packets by SPI, from an ESP32 WiFi module (Marlink) on the board's WiFi header.
+     * Serial tops out near 480 KB/s on the ESP32; SPI moves several MB/s. The answers still go
+     * out over serial, and packets that come over serial still work. STM32H7 only: SPI2 as a
+     * slave (PB12 NSS, PB13 SCK, PB15 MOSI) and DMA1 stream 7. A pin (the module's IO4 on
+     * the BTT SKR 3) goes high once the SPI is ready, so the host knows it may use it.
+     */
+    //#define BINARY_FILE_TRANSFER_SPI
+    #if ENABLED(BINARY_FILE_TRANSFER_SPI)
+      //#define BINARY_FILE_TRANSFER_SPI_READY_PIN PB11  // Default: the board's, e.g. ESP-IO4 on the BTT SKR 3
+    #endif
 
     /**
      * G-code delta: G-code sent as templates (the line without its numbers) and number differences.

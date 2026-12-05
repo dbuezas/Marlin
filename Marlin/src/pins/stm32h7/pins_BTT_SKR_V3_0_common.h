@@ -604,6 +604,10 @@
   #define BOARD_NEOPIXEL_PIN                PE6
 #endif
 
+#if ENABLED(BINARY_FILE_TRANSFER_SPI) && !defined(BINARY_FILE_TRANSFER_SPI_READY_PIN)
+  #define BINARY_FILE_TRANSFER_SPI_READY_PIN PB11  // ESP-IO4 on the WiFi header, see below
+#endif
+
 #if ENABLED(WIFISUPPORT)
   //
   // WIFI
