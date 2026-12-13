@@ -2232,7 +2232,7 @@
    * STM32H7: above 25 MHz (up to 50 MHz) the card is switched to high speed, if it can; 2 MB upload ~15 % faster.
    * Only for short, clean wires to the card: the board's own slot.
    */
-  //#define SDIO_CLOCK 50000000
+  #define SDIO_CLOCK 50000000  // UM2: tested on my card
 
   // Enable if SD detect is rendered useless (e.g., by using an SD extender)
   //#define NO_SD_DETECT
