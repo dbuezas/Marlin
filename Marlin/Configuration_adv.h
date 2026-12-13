@@ -2140,26 +2140,27 @@
    *   BINARY_FILE_TRANSFER_SD_BUFFER_SIZE    | its size, twice on STM32H7 (default 512)    | 32768
    *   BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW | 2^N bytes (default 8: 256 bytes)            | 15
    *   BINARY_FILE_TRANSFER_GCODE_DELTA       | 2.3 KB                                      | on
+   *   BINARY_FILE_TRANSFER_DEFLATE_WINDOW    | 2^N bytes + 12 KB                           | 15
    * Set as much as your board has RAM for, with some left for the stack. A start, with an ESP32 running
    * ESP3D as the host (only the STM32H7 row is measured):
-   *   board                            | BAUDRATE (1) | _PACKET_SIZE | _SD_BUFFER_SIZE | _HEATSHRINK_WINDOW | _GCODE_DELTA
-   *   8-bit (AVR, 8 KB RAM)            | 250000       | -            | -               | -                  | -
-   *   32-bit, 48-64 KB RAM (STM32F1)   | 1000000      | 1024         | 2048            | 10                 | on
-   *   32-bit, 128 KB RAM or more       | 2000000      | 4096         | 16384           | 13                 | on
-   *   STM32H7 (400-550 MHz, 564 KB)    | 8000000      | 4096         | 32768           | 13                 | on
+   *   board                            | BAUDRATE (1) | _PACKET_SIZE | _SD_BUFFER_SIZE | _HEATSHRINK_WINDOW | _GCODE_DELTA | _DEFLATE_WINDOW
+   *   8-bit (AVR, 8 KB RAM)            | 250000       | -            | -               | -                  | -            | -
+   *   32-bit, 48-64 KB RAM (STM32F1)   | 1000000      | 1024         | 2048            | 10                 | on           | -
+   *   32-bit, 128 KB RAM or more       | 2000000      | 4096         | 16384           | 13                 | on           | 15
+   *   STM32H7 (400-550 MHz, 564 KB)    | 8000000      | 4096         | 32768           | 13                 | on           | 15
    * (1) Try higher rates and keep the highest with no resent packets. A slow board loses bytes that come
    *     while it is busy (SD writes, steppers), and every resent packet costs more than the speed.
    * The decoders use integers only, so the FPU does not matter; the link does. The slower the link, the
-   * more a compressed upload gains. gcode-compress (pip install gcode-compress, with an OrcaSlicer plugin)
-   * makes the files: with --compressor=heatshrink (its default, deflate, does not decode here). If Marlin
-   * cannot take a file, it refuses the upload and says what to change: a gcode-compress option, or an option
-   * here. Measured on the STM32H7 only (BTT SKR 3), 3DBenchy (3.66 MB of G-code), upload over WiFi through
-   * ESP3D by SPI:
+   * more a compressed upload gains. gcode-compress (pip install gcode-compress, with an OrcaSlicer plugin) makes the smallest files
+   * by default (deflate window 15, G-code delta). If Marlin cannot take them, it refuses the upload and
+   * says what to change: a gcode-compress option, or an option here. Measured on the STM32H7 only
+   * (BTT SKR 3), 3DBenchy (3.66 MB of G-code), upload over WiFi through ESP3D by SPI:
    *   gcode-compress options                         | size    | upload | decoding
    *   (plain G-code)                                 | 3663 KB | 2.57 s | -
    *   --compressor=heatshrink --window=8 --no-delta  | 1647 KB | 1.23 s | 133 ms
    *   --compressor=none                              |  984 KB | 0.77 s | 229 ms
    *   --compressor=heatshrink (window 13)            |  705 KB | 0.55 s | 243 ms
+   *   (the default: deflate window 15, delta)        |  594 KB | 0.49 s | 285 ms
    */
   //#define BINARY_FILE_TRANSFER
 
@@ -2191,6 +2192,13 @@
      * About a quarter of the G-code alone, a fifth with heatshrink window 13. 2.3 KB RAM, 1.5 KB flash.
      */
     //#define BINARY_FILE_TRANSFER_GCODE_DELTA
+
+    /**
+     * Deflate window, in bits (9-15): also take chunked deflate data (zlib) with a window up to 2^N bytes,
+     * for 2^N + 12 KB of RAM and 4 KB of flash. The smallest uploads: with G-code delta and window 15, a
+     * sixth smaller than heatshrink window 13.
+     */
+    //#define BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15
   #endif
 
   // "Over-the-air" Firmware Update with M936 - Required to set EEPROM flag
