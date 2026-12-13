@@ -25,6 +25,9 @@
 #include "../sd/cardreader.h"
 
 #define BINARY_STREAM_COMPRESSION
+#ifdef BINARY_FILE_TRANSFER_DEFLATE_WINDOW
+  #define BINARY_STREAM_DEFLATE
+#endif
 
 /**
  * On the STM32H7 the D-cache is off, or (STM32H723Vx) on for the flash only, so every load from AXI SRAM
@@ -85,6 +88,17 @@ static inline void binary_stream_copy(uint8_t *dst, const uint8_t *src, size_t n
     static BINARY_STREAM_FAST_RAM GCodeDelta gcode_delta;
     static BINARY_STREAM_FAST_RAM uint8_t gcode_delta_in[1024];  // heatshrink output, the G-code delta decoder's input
   #endif
+  #if ENABLED(BINARY_STREAM_DEFLATE)
+    // Chunked deflate (libs/inflate.h) with a window of up to 2^BINARY_FILE_TRANSFER_DEFLATE_WINDOW bytes:
+    // each chunk is a 2-byte length (little-endian), then the chunk. A chunk is at most 8 KB of input to
+    // deflate, so it never gets much bigger than that.
+    static_assert(WITHIN(BINARY_FILE_TRANSFER_DEFLATE_WINDOW, 9, 15), "BINARY_FILE_TRANSFER_DEFLATE_WINDOW must be 9 to 15");
+    #include "../libs/inflate.h"
+    static BINARY_STREAM_FAST_RAM Inflate<BINARY_FILE_TRANSFER_DEFLATE_WINDOW> inflate;
+    static BINARY_STREAM_FAST_RAM uint8_t deflate_chunk[8192 + 64];
+    static uint16_t chunk_size, chunk_have;
+    static uint8_t chunk_header;  // length bytes of the next chunk read so far
+  #endif
 #endif
 
 inline bool bs_serial_data_available(const serial_index_t index) {
@@ -98,8 +112,10 @@ inline int bs_read_serial(const serial_index_t index) {
 class SDFileTransferProtocol  {
 public:
   // 0.2: OPEN takes more (a format this build does not take is refused, with an echo that says what to change):
-  //   compression byte: bit 0 heatshrink, bit 1 G-code delta data (libs/gcode_delta.h), alone or with bit 0
-  //   after the file name's 0: heatshrink window and lookahead bits (else those QUERY gives)
+  //   compression byte: bit 0 heatshrink, bit 2 chunked deflate (libs/inflate.h), bit 1 G-code delta data
+  //   (libs/gcode_delta.h), alone or with one of them
+  //   after the file name's 0: the window and lookahead bits (0 for deflate) of the compressor (else heatshrink's
+  //   from QUERY)
   static const uint16_t VERSION_MAJOR = 0, VERSION_MINOR = TERN(BINARY_STREAM_COMPRESSION, 2, 1), VERSION_PATCH = 0, TIMEOUT = 10000, IDLE_PERIOD = 1000;
 
 private:
@@ -119,6 +135,7 @@ private:
       }
       bool compression_enabled() { return compression & 0x1; }
       bool gcode_delta() { return compression & 0x2; }
+      bool deflate() { return compression & 0x4; }
       bool dummy_transfer() { return dummy & 0x1; }
       static char* filename() { return data; }
       private:
@@ -141,6 +158,10 @@ private:
     #if ENABLED(BINARY_STREAM_COMPRESSION)
       hsd.reset(hs_window, hs_lookahead);
       TERN_(BINARY_FILE_TRANSFER_GCODE_DELTA, gcode_delta.reset());
+      #if ENABLED(BINARY_STREAM_DEFLATE)
+        inflate.reset();
+        chunk_size = chunk_have = chunk_header = 0;
+      #endif
     #endif
     return true;
   }
@@ -156,25 +177,58 @@ private:
       #endif
       return true;
     }
+
+    // Data for the file as it is, into the decode buffer: the SD card gets whole multi-block writes, not one
+    // small write per packet
+    static bool buffer_write(const uint8_t *p, size_t len) {
+      while (len) {
+        const size_t k = _MIN(len, decode_size - data_waiting);
+        binary_stream_copy(&decode_buffer[data_waiting], p, k);
+        data_waiting += k; p += k; len -= k;
+        if (data_waiting == decode_size && !write_buffer()) return false;
+      }
+      return true;
+    }
   #endif
 
   #if ENABLED(BINARY_FILE_TRANSFER_GCODE_DELTA)
     // G-code delta data to G-code, into the decode buffer
     static bool gcode_delta_write(const uint8_t *in, const size_t n) {
-      return gcode_delta.decode(in, n, [](const uint8_t *p, size_t len) {
-        while (len) {
-          const size_t k = _MIN(len, decode_size - data_waiting);
-          binary_stream_copy(&decode_buffer[data_waiting], p, k);
-          data_waiting += k; p += k; len -= k;
-          if (data_waiting == decode_size && !write_buffer()) return false;
+      return gcode_delta.decode(in, n, [](const uint8_t *p, size_t len) { return buffer_write(p, len); });
+    }
+  #endif
+
+  #if ENABLED(BINARY_STREAM_DEFLATE)
+    // chunked deflate data: whole chunks go to inflate, its output to the G-code delta decoder or the file
+    static bool deflate_write(const uint8_t *in, size_t n) {
+      while (n) {
+        if (chunk_header < 2) {
+          chunk_size |= uint16_t(*in++) << (8 * chunk_header++);
+          n--;
+          if (chunk_header == 2 && chunk_size > sizeof(deflate_chunk)) return false;
+          continue;
         }
-        return true;
-      });
+        const size_t k = _MIN(n, size_t(chunk_size - chunk_have));
+        memcpy(deflate_chunk + chunk_have, in, k);
+        chunk_have += k; in += k; n -= k;
+        if (chunk_have == chunk_size) {
+          // lambdas, not functions by name: GCC inlines them into the decoder's loop
+          const bool ok = TERN0(BINARY_FILE_TRANSFER_GCODE_DELTA, delta)
+            ? inflate.chunk(deflate_chunk, chunk_size, [](const uint8_t *p, size_t len) { return TERN1(BINARY_FILE_TRANSFER_GCODE_DELTA, gcode_delta_write(p, len)); })
+            : inflate.chunk(deflate_chunk, chunk_size, [](const uint8_t *p, size_t len) { return buffer_write(p, len); });
+          if (!ok) return false;
+          chunk_size = chunk_have = chunk_header = 0;
+        }
+      }
+      return true;
     }
   #endif
 
   static bool file_write(char *buffer, const size_t length) {
     #if ENABLED(BINARY_STREAM_COMPRESSION)
+      #if ENABLED(BINARY_STREAM_DEFLATE)
+        if (deflate) return deflate_write(reinterpret_cast<uint8_t*>(buffer), length);
+      #endif
       #if ENABLED(BINARY_FILE_TRANSFER_GCODE_DELTA)
         if (delta) {
           const uint8_t * const in = reinterpret_cast<uint8_t*>(buffer);
@@ -203,26 +257,17 @@ private:
         }
         return true;
       }
-      // Plain data goes through the same buffer: the SD card gets whole multi-block writes, not one
-      // small write per packet.
-      for (size_t taken = 0; taken < length;) {
-        const size_t n = _MIN(length - taken, decode_size - data_waiting);
-        binary_stream_copy(&decode_buffer[data_waiting], reinterpret_cast<const uint8_t*>(buffer) + taken, n);
-        data_waiting += n;
-        taken += n;
-        if (data_waiting == decode_size) {
-          if (!write_buffer()) return false;
-        }
-      }
-      return true;
+      return buffer_write(reinterpret_cast<const uint8_t*>(buffer), length);
     #else
       return (dummy_transfer || card.write(buffer, length) >= 0);
     #endif
   }
 
   static bool file_close() {
-    // G-code delta data that stops inside a line is broken: no file
-    if (TERN0(BINARY_FILE_TRANSFER_GCODE_DELTA, delta && !gcode_delta.finished())) { transfer_abort(); return false; }
+    // G-code delta data that stops inside a line, or deflate data inside a chunk, is broken: no file
+    if (TERN0(BINARY_FILE_TRANSFER_GCODE_DELTA, delta && !gcode_delta.finished())
+      || TERN0(BINARY_STREAM_DEFLATE, deflate && (chunk_header || chunk_have))
+    ) { transfer_abort(); return false; }
     if (!dummy_transfer) {
       #if ENABLED(BINARY_STREAM_COMPRESSION)
         // flush any buffered data
@@ -239,11 +284,19 @@ private:
     return true;
   }
 
-  // Whether this build decodes the data OPEN asks for. If not, it says what to change: an option of this
-  // build, or of the host (ESP3D's gcode-compress, in parentheses).
+  // Whether this build decodes the data OPEN asks for (window and lookahead: the compressor's). If not, it
+  // says what to change: an option of this build, or of the host (ESP3D's gcode-compress, in parentheses).
   static bool format_ok(const uint8_t window, const uint8_t lookahead) {
     #if DISABLED(BINARY_FILE_TRANSFER_GCODE_DELTA)
       if (delta) { SERIAL_ECHO_MSG("Binary transfer: G-code delta needs BINARY_FILE_TRANSFER_GCODE_DELTA, or send it without (--no-delta)"); return false; }
+    #endif
+    #if ENABLED(BINARY_STREAM_DEFLATE)
+      if (deflate && window > BINARY_FILE_TRANSFER_DEFLATE_WINDOW) {
+        SERIAL_ECHO_MSG("Binary transfer: deflate window ", window, " needs BINARY_FILE_TRANSFER_DEFLATE_WINDOW ", window, ", or send window ", BINARY_FILE_TRANSFER_DEFLATE_WINDOW, " (--window=", BINARY_FILE_TRANSFER_DEFLATE_WINDOW, ")");
+        return false;
+      }
+    #else
+      if (deflate) { SERIAL_ECHO_MSG("Binary transfer: deflate needs BINARY_FILE_TRANSFER_DEFLATE_WINDOW, or send heatshrink with window ", BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW, " (--compressor=heatshrink --window=", BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW, ")"); return false; }
     #endif
     if (compression && !hsd.fits(window, lookahead)) {
       if (window > BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW)
@@ -270,7 +323,7 @@ private:
 
   static size_t data_waiting, idle_timeout;
   static TDelay<TIMEOUT> transfer_timeout;
-  static bool transfer_active, dummy_transfer, compression, delta, was_mounted;
+  static bool transfer_active, dummy_transfer, compression, delta, deflate, was_mounted;
 
 public:
 
@@ -308,8 +361,9 @@ public:
             auto packet = Packet::Open::decode(buffer);
             compression = packet.compression_enabled();
             delta = packet.gcode_delta();
+            deflate = packet.deflate();
             dummy_transfer = packet.dummy_transfer();
-            // heatshrink window and lookahead after the name's 0, else those QUERY gives
+            // the compressor's window and lookahead after the name's 0, else heatshrink's from QUERY
             const size_t sizes_at = strlen(packet.filename()) + 3;
             const bool given = length == sizes_at + 2;
             const uint8_t w = given ? buffer[sizes_at] : TERN(BINARY_STREAM_COMPRESSION, BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW, 0),
