@@ -1894,7 +1894,7 @@
    * Marlin answers "ok" and says that it ignored the command. Temperatures, fans, speed and flow (M220, M221),
    * pause and resume (M25, M24), filament change (M600) and abort (M524) still work.
    */
-  //#define IGNORE_SERIAL_MOTION_WHILE_PRINTING
+  #define IGNORE_SERIAL_MOTION_WHILE_PRINTING
 
   /**
    * SD Card SPI Speed
