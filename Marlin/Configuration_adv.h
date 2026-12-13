@@ -2226,7 +2226,7 @@
    * Default: 25 MHz. Lower values are allowed; values between 25 and 48 MHz give no more than 25 MHz.
    * Needs short, clean wires to the card.
    */
-  //#define SDIO_CLOCK 50000000
+  #define SDIO_CLOCK 50000000  // UM2: tested on my card
 
   // Enable if SD detect is rendered useless (e.g., by using an SD extender)
   //#define NO_SD_DETECT
