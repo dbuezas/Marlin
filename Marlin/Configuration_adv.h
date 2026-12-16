@@ -2174,13 +2174,13 @@
      * round trips, which is what limits the speed over a network bridge (ESP3D over WiFi: 14 KB/s with
      * 255-byte packets, 85 KB/s with 4096 at 500 kbaud).
      */
-    //#define BINARY_FILE_TRANSFER_PACKET_SIZE 4096
+    #define BINARY_FILE_TRANSFER_PACKET_SIZE 4096  // UM2
 
     /**
      * SD card writes of this many bytes (512-32768, a multiple of 512): the card gets them in one multi-block
      * write, much faster than one block at a time. 32 KB is one FAT cluster on most cards.
      */
-    //#define BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 16384
+    #define BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768  // UM2
 
     /**
      * Also take the packets by SPI, from an ESP32 WiFi module (Marlink) on the board's WiFi header.
@@ -2198,7 +2198,7 @@
      * G-code delta: G-code sent as templates (the line without its numbers) and number differences.
      * Sliced files get about 10 times smaller, for 5.6 KB of RAM and 4 KB of flash.
      */
-    //#define BINARY_FILE_TRANSFER_GCODE_DELTA
+    #define BINARY_FILE_TRANSFER_GCODE_DELTA  // UM2
   #endif
 
   // "Over-the-air" Firmware Update with M936 - Required to set EEPROM flag
