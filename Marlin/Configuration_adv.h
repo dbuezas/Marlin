@@ -2173,13 +2173,13 @@
      * round trips, which is what limits the speed over a network bridge (ESP3D over WiFi: 14 KB/s with
      * 255-byte packets, 85 KB/s with 4096 at 500 kbaud).
      */
-    //#define BINARY_FILE_TRANSFER_PACKET_SIZE 4096
+    #define BINARY_FILE_TRANSFER_PACKET_SIZE 4096  // UM2
 
     /**
      * SD card writes of this many bytes (512-32768, a multiple of 512): the card gets them in one multi-block
      * write, much faster than one block at a time. 32 KB is one FAT cluster on most cards.
      */
-    //#define BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 16384
+    #define BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768  // UM2
 
     /**
      * Also take the packets by SPI, from an ESP32 WiFi module (ESP3D) on the board's WiFi header.
@@ -2197,20 +2197,20 @@
      * Heatshrink window, in bits (8-15): data with a window up to 2^N bytes decodes, for 2^N bytes of RAM.
      * 8 is what older hosts send. 13 makes G-code delta data a quarter smaller than 8.
      */
-    //#define BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13
+    #define BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13  // UM2
 
     /**
      * G-code delta: G-code sent as templates (the line without its numbers) and number differences.
      * About a quarter of the G-code alone, a fifth with heatshrink window 13. 2.3 KB RAM, 1.5 KB flash.
      */
-    //#define BINARY_FILE_TRANSFER_GCODE_DELTA
+    #define BINARY_FILE_TRANSFER_GCODE_DELTA  // UM2
 
     /**
      * Deflate window, in bits (9-15): also take chunked deflate data (zlib) with a window up to 2^N bytes,
      * for 2^N + 12 KB of RAM and 4 KB of flash. The smallest uploads: with G-code delta and window 15, a
      * sixth smaller than heatshrink window 13.
      */
-    //#define BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15
+    #define BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15  // UM2
   #endif
 
   // "Over-the-air" Firmware Update with M936 - Required to set EEPROM flag
