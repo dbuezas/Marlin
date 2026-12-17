@@ -462,4 +462,19 @@ bool ConstantJoltTrajectoryGenerator::plan_decel_with_carry(
   return true;
 }
 
+#ifdef FTM_STALL_REPORT_MS
+
+  void ConstantJoltTrajectoryGenerator::report() const {
+    SERIAL_ECHOLNPGM("FTM STALL CJ: v_entry ", p_float_t(v_entry, 4), " a_entry ", p_float_t(a_entry, 2),
+      " v_exit ", p_float_t(state.v_exit, 4), " a_exit ", p_float_t(state.a_exit, 2),
+      " dist ", p_float_t(state.dist_total, 5), " duration ", p_float_t(state.total_duration, 6),
+      " view_t0 ", p_float_t(view_t0, 6), " view_d0 ", p_float_t(view_d0, 5),
+      " a_max ", p_float_t(state.a_max, 1), " j_max ", p_float_t(state.j_max, 1), " reuse ", planner_.reuse_left_end());
+    for (int i = 0; i < 7; i++)
+      SERIAL_ECHOLNPGM("FTM STALL CJ phase ", i, ": dt ", p_float_t(state.phase_dt[i], 6), " t ", p_float_t(state.phase_start_time[i], 6),
+        " pos ", p_float_t(state.phase_start_pos[i], 5), " v ", p_float_t(state.phase_start_v[i], 4), " a ", p_float_t(state.phase_start_a[i], 2));
+  }
+
+#endif // FTM_STALL_REPORT_MS
+
 #endif // FTM_CONSTANT_JOLT

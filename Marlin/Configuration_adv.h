@@ -1314,6 +1314,8 @@
                                             // The total buffered time in seconds is (FTM_BUFFER_SIZE/FTM_FS)
   #define FTM_FS                     10000   // (Hz) Frequency for trajectory generation.
   #define FTM_MIN_SHAPE_FREQ           20   // (Hz) Minimum shaping frequency, lower consumes more RAM
+  #define FTM_STALL_REPORT_MS        2000   // (ms) Blocks wait but no motion is made or stepped for this long: report FT Motion's state
+  #define FTM_STALL_REPEAT_MS       10000   // (ms) Report again this often while the stall lasts
 
   /**
    * TMC2208 / TMC2208_STANDALONE drivers require a brief pause after a DIR change

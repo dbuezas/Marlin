@@ -1796,6 +1796,10 @@ hal_timer_t Stepper::isr_events(const hal_timer_t max_interval/*=HAL_TIMER_TYPE_
       // Time to run stepping and apply STEP/DIR pulses?
       if (!ftMotion_nextStepperISR && !ftm_abort) ftMotion_stepper();
 
+      #ifdef FTM_STALL_REPORT_MS
+        ftMotion.isr_count = ftMotion.isr_count + 1;
+      #endif
+
       // Piggyback babystepping to existing ISR
       #if ENABLED(BABYSTEPPING)
         // Time to run babystepping and apply STEP/DIR pulses?
@@ -1826,6 +1830,13 @@ hal_timer_t Stepper::isr_events(const hal_timer_t max_interval/*=HAL_TIMER_TYPE_
       #endif
 
       ftMotion_nextStepperISR -= interval;
+
+      #ifdef FTM_STALL_REPORT_MS
+        // Would the sum have been 65536 with intervals of up to HAL_TIMER_TYPE_MAX?
+        if (interval == max_interval && max_interval != HAL_TIMER_TYPE_MAX
+          && (ftMotion_nextStepperISR == 1 || (ftMotion_nextStepperISR && max_interval == HAL_TIMER_TYPE_MAX - 1))
+        ) ftMotion.stalls_avoided = ftMotion.stalls_avoided + 1;
+      #endif
     }
 
   #endif // FT_MOTION
@@ -2018,6 +2029,9 @@ void Stepper::isr() {
 
   // Set the next ISR to fire at the proper time
   HAL_timer_set_compare(MF_TIMER_STEP, next_isr_ticks);
+  #ifdef FTM_STALL_REPORT_MS
+    ftMotion.last_isr_ticks = next_isr_ticks;
+  #endif
 
   // Don't forget to finally reenable interrupts on non-AVR.
   // AVR automatically calls sei() for us on Return-from-Interrupt.

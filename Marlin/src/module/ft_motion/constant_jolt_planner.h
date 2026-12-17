@@ -127,6 +127,8 @@ class ConstantJoltBlockPlanner {
  public:
   bool multi_block_tail = true;  // Use continuous decel across mergeable tail blocks
 
+  uint8_t reuse_left_end() const { return prev_traj.left_end; }  // For a stall report
+
   // Reset all planner state (called by the generator's planRunout/reset).
   void resetPlannerState() {
     prev_traj.left_end = 0;

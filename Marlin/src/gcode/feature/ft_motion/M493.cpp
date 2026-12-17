@@ -223,8 +223,12 @@ void GcodeSuite::M493() {
 
   struct { bool update:1, report:1; } flag = { false };
 
-  if (!parser.seen_any())
+  if (!parser.seen_any()) {
     flag.report = true;
+    #ifdef FTM_STALL_REPORT_MS
+      ftMotion.report_stalls_avoided();
+    #endif
+  }
 
   ft_config_t &c = ftMotion.cfg;
 
