@@ -259,6 +259,9 @@ class FTMotion {
     // Public variables
     static ft_config_t cfg;
     static bool busy;
+    #ifdef FTM_STALL_REPORT_MS
+      static volatile uint32_t isr_count;  // Stepper ISR runs in FT Motion mode: tells a stopped ISR from a stopped trajectory
+    #endif
 
     static void set_defaults() {
       cfg.set_defaults();
@@ -348,6 +351,10 @@ class FTMotion {
     static xyze_float_t ratio;            // (ratio) Axis move ratio of block
     static float tau;                     // (s) Time since start of block
     static bool fastForwardUntilMotion;   // Fast forward time if there is no motion
+
+    #ifdef FTM_STALL_REPORT_MS
+      static void stall_check();
+    #endif
 
     #if HAS_FTM_DIR_CHANGE_HOLD
       static xyze_uint_t hold_frames;     // Briefly hold motion after direction changes to fix TMC2208 bug

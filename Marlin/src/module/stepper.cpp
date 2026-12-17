@@ -1789,6 +1789,10 @@ hal_timer_t Stepper::isr_events() {
       // Time to run stepping and apply STEP/DIR pulses?
       if (!ftMotion_nextStepperISR) ftMotion_stepper();
 
+      #ifdef FTM_STALL_REPORT_MS
+        ftMotion.isr_count = ftMotion.isr_count + 1;
+      #endif
+
       // Piggyback babystepping to existing ISR
       #if ENABLED(BABYSTEPPING)
         // Time to run babystepping and apply STEP/DIR pulses?
