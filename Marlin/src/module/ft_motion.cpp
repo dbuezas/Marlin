@@ -196,7 +196,63 @@ void FTMotion::loop() {
 
   // Set busy status for use by planner.busy()
   busy = stepping.is_busy();
+
+  #ifdef FTM_STALL_REPORT_MS
+    stall_check();
+  #endif
 }
+
+#ifdef FTM_STALL_REPORT_MS
+
+  volatile uint32_t FTMotion::isr_count, FTMotion::stalls_avoided, FTMotion::last_isr_ticks; // = 0
+
+  void FTMotion::report_stalls_avoided() {
+    SERIAL_ECHOLNPGM("FTM STALL avoided ", stalls_avoided, " times since the start");
+  }
+
+  // The step timer and its interrupt, to tell why the stepper ISR doesn't run. Only reads.
+  static void report_step_timer() {
+    const uint32_t cnt = TIM6->CNT, sr = TIM6->SR;
+    delayMicroseconds(20);                             // Shorter than the timer's period, so a running CNT differs
+    SERIAL_ECHOLNPGM("FTM STALL TIM6: CNT ", cnt, " then ", TIM6->CNT, " ARR ", TIM6->ARR, " last period ", ftMotion.last_isr_ticks,
+      " PSC ", TIM6->PSC, " CR1 ", TIM6->CR1, " DIER ", TIM6->DIER, " SR ", sr);
+    SERIAL_ECHOLNPGM("FTM STALL IRQ: callback ", int(STEPPER_ISR_ENABLED()), " NVIC on ", NVIC_GetEnableIRQ(TIM6_DAC_IRQn),
+      " pending ", NVIC_GetPendingIRQ(TIM6_DAC_IRQn), " active ", NVIC_GetActive(TIM6_DAC_IRQn),
+      " prio ", NVIC_GetPriority(TIM6_DAC_IRQn), " BASEPRI ", __get_BASEPRI(), " PRIMASK ", __get_PRIMASK());
+  }
+
+  // Blocks wait in the planner, but no frame was made or stepped for FTM_STALL_REPORT_MS: report the state on the
+  // serial ports and the LCD, and again every FTM_STALL_REPEAT_MS while the stall lasts, so a host that connects
+  // later still sees it.
+  void FTMotion::stall_check() {
+    static uint32_t last_head, last_tail, last_isr;
+    static millis_t since, next_report;
+    static uint32_t last_avoided;
+    if (stalls_avoided != last_avoided) { last_avoided = stalls_avoided; report_stalls_avoided(); }
+    const millis_t now = millis();
+    const uint32_t head = stepping.stepper_plan_head, tail = stepping.stepper_plan_tail;
+    if (!planner.movesplanned() || head != last_head || tail != last_tail) {
+      last_head = head; last_tail = tail; last_isr = isr_count; since = now; next_report = now + FTM_STALL_REPORT_MS;
+      return;
+    }
+    if (PENDING(now, next_report)) return;
+    next_report = now + FTM_STALL_REPEAT_MS;
+    const block_t * const b = &planner.block_buffer[planner.block_buffer_tail];
+    SERIAL_ECHOLNPGM("FTM STALL: for ", now - since, " ms, moves ", planner.movesplanned(), " current_block ", int(!!stepper.current_block),
+      " tail block mm ", p_float_t(b->millimeters, 4), " flags ", b->flag.bits, " abort ", int(stepper.abort_current_block),
+      " ffwd ", int(fastForwardUntilMotion), " busy ", int(busy));
+    SERIAL_ECHOLNPGM("FTM STALL: tau ", p_float_t(tau, 6), " duration ", p_float_t(currentGenerator->getTotalDuration(), 6),
+      " dist ", p_float_t(currentGenerator->getDistanceAtTime(tau), 5), " frames ", (head - tail) & FTM_BUFFER_MASK,
+      " full ", int(stepping.is_full()), " frame_ticks_left ", stepping.ticks_left_in_frame_fp, " isr_runs ", isr_count - last_isr);
+    report_step_timer();
+    report_stalls_avoided();
+    #if ENABLED(FTM_CONSTANT_JOLT)
+      if (currentGenerator == &cjGenerator) cjGenerator.report();
+    #endif
+    ui.set_status(F("FT Motion stall: see serial"));
+  }
+
+#endif // FTM_STALL_REPORT_MS
 
 #if HAS_FTM_SHAPING
 

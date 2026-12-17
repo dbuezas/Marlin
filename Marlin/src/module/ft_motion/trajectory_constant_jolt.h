@@ -148,6 +148,10 @@ public:
   // Delegate accessors to the planner
   ConstantJoltBlockPlanner& planner() { return planner_; }
 
+  #ifdef FTM_STALL_REPORT_MS
+    void report() const;  // The trajectory's phases and state, on the serial ports
+  #endif
+
 
   friend class ConstantJoltBlockPlanner;  // verifyJunctions accesses phase internals
 
