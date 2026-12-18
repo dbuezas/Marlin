@@ -18,16 +18,16 @@ except ImportError:
     except ImportError:
         heatshrink_exists = False
 
-# A file from gcode-compress starts with a 7-byte header: 0, 'G', 'C', the compressor ('N' none, 'H' heatshrink),
-# its window and lookahead bits, and 1 for G-code delta data. Its data goes as it is, and OPEN tells Marlin the
-# format. A Marlin that cannot decode it refuses the upload and says what to change.
+# A file from gcode-compress starts with a 7-byte header: 0, 'G', 'C', the compressor ('N' none, 'H' heatshrink,
+# 'D' chunked deflate), its window and lookahead bits, and 1 for G-code delta data. Its data goes as it is, and
+# OPEN tells Marlin the format. A Marlin that cannot decode it refuses the upload and says what to change.
 GCODE_COMPRESS_MAGIC = b'\0GC'
 GCODE_COMPRESS_HEADER = 7
-GCODE_COMPRESSORS = {'N': 0, 'H': 1}  # the compressor's bit in OPEN's compression byte
+GCODE_COMPRESSORS = {'N': 0, 'H': 1, 'D': 4}  # the compressor's bit in OPEN's compression byte
 
 def gcode_compress_format(data):
-    """OPEN's compression byte (bit 0 heatshrink, bit 1 G-code delta) and the bytes after the file name
-    (window and lookahead) for a file from gcode-compress; None for any other file"""
+    """OPEN's compression byte (bit 0 heatshrink, bit 1 G-code delta, bit 2 deflate) and the bytes after
+    the file name (window and lookahead) for a file from gcode-compress; None for any other file"""
     if data[:3] != GCODE_COMPRESS_MAGIC or len(data) < GCODE_COMPRESS_HEADER: return None
     compressor, window, lookahead, delta = chr(data[3]), data[4], data[5], data[6]
     if compressor not in GCODE_COMPRESSORS:
