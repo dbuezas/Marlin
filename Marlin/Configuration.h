@@ -2971,7 +2971,7 @@
  *
  * :['SIMPLE', 'ADAPTIVE', 'ADAPTIVE_INVERTED']
  */
-#define ENCODER_DEBOUNCE SIMPLE
+#define ENCODER_DEBOUNCE ADAPTIVE
 
 //
 // Encoder EMI Noise Filter
