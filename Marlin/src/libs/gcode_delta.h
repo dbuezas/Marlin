@@ -30,7 +30,8 @@
 
 struct GCodeDelta {
   static constexpr uint8_t TEMPLATES = 32, NUMBERS = 6, TEMPLATE_SIZE = 32, HOLE = 0x01,
-                           LINE_SIZE = TEMPLATE_SIZE + NUMBERS * 12;  // a number: '-', 10 digits and '.'
+                           LINE_SIZE = TEMPLATE_SIZE + NUMBERS * 12,  // a number: '-', 10 digits and '.'
+                           RECORD_SIZE = 1 + NUMBERS * 5;             // the longest one without formats
 
   enum State : uint8_t { RECORD, TEXT, TEMPLATE, CHANGED, FORMAT, NUMBER_FORMAT, VALUE };
 
@@ -54,6 +55,12 @@ struct GCodeDelta {
   template<typename Put>
   bool decode(const uint8_t *in, size_t n, Put &&put) {
     for (const uint8_t * const end = in + n; in < end;) {
+      // Nearly all lines: a known template with the same formats. When it cannot be cut off, all of it at once.
+      while (state == RECORD && size_t(end - in) >= RECORD_SIZE && (*in & 0xE0) == 0x40) {
+        in = whole_record(in, put);
+        if (!in) return false;
+      }
+      if (in == end) break;
       if (state == TEXT) {  // a text line: up to its '\n' at once
         const uint8_t * const nl = static_cast<const uint8_t*>(memchr(in, '\n', end - in)),
                       * const stop = nl ? nl + 1 : end;
@@ -157,24 +164,90 @@ private:
     }
   }
 
-  // add num in format fmt to the line: 3682 at 5 decimals -> "0.03682"; with "no leading zero" ".03682";
-  // -5 at 1 -> "-0.5"; 170340 at 3 decimals with "trim" -> "170.34". The digits go straight into the line,
-  // from its end: no digit array on the stack (uncached RAM on the STM32H7).
+  // a record 0x40 + i that is there completely. Returns the next one, or nullptr on a write error or bad data.
+  // All in local variables, which stay in registers: memory for the state is slow on some boards.
+  template<typename Put>
+  const uint8_t* whole_record(const uint8_t *in, Put &put) {
+    Template &t = tpl[*in++ & 0x1F];
+    if (!t.len) return nullptr;
+    uint8_t *to = line;
+    const uint8_t *text = t.text, *format = t.format;
+    for (int32_t *last = t.last;; last++) {
+      uint8_t b;
+      while ((b = *text++) > '\n') *to++ = b;      // HOLE and '\n' are nearly the only ones that are not
+      if (b != HOLE) {
+        *to++ = b;
+        if (b != '\n') { last--; continue; }
+        return put(static_cast<const uint8_t*>(line), size_t(to - line)) ? in : nullptr;
+      }
+      uint32_t v = *in++;
+      if (v & 0x80) {
+        v &= 0x7F;
+        for (uint8_t bits = 7;; bits += 7) {
+          if (bits > 28) return nullptr;
+          const uint32_t c = *in++;
+          v |= (c & 0x7F) << bits;
+          if (!(c & 0x80)) break;
+        }
+      }
+      const int32_t num = int32_t(uint32_t(*last) + ((v >> 1) ^ (0u - (v & 1))));
+      *last = num;
+      to = print_number(to, num, *format++);
+    }
+  }
+
   void put_number(const int32_t num, const uint8_t fmt) {
-    uint32_t a = num < 0 ? 0u - uint32_t(num) : uint32_t(num);
+    line_len = uint8_t(print_number(line + line_len, num, fmt) - line);
+  }
+
+  static uint32_t power(const uint8_t n) {
+    static constexpr uint32_t powers[] = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000 };
+    return powers[n];
+  }
+
+  // n digits of v, two at a time
+  static void print_digits(uint8_t * const to, uint32_t v, uint8_t n) {
+    uint8_t *p = to + n;
+    for (; n >= 2; n -= 2) {
+      const uint32_t rest = v / 100, two = v - rest * 100, ten = two * 103 >> 10;
+      *--p = '0' + two - ten * 10;
+      *--p = '0' + ten;
+      v = rest;
+    }
+    if (n) *--p = '0' + v;
+  }
+
+  // num in format fmt: 3682 at 5 decimals -> "0.03682"; with "no leading zero" ".03682"; -5 at 1 -> "-0.5";
+  // 170340 at 3 decimals with "trim" -> "170.34". Returns the end.
+  static uint8_t* print_number(uint8_t *to, const int32_t num, const uint8_t fmt) {
+    uint32_t a = uint32_t(num);
+    if (num < 0) { a = 0u - a; *to++ = '-'; }
     uint8_t d = fmt & 0x0F;
-    if (fmt & 0x10) while (d && a % 10 == 0) { a /= 10; d--; }  // trim: no zeros at the end of the decimals
-    uint32_t x = a;                                             // the integer part
-    for (uint8_t k = d; k; k--) x /= 10;
-    uint8_t il = 1;                                             // its digits
-    for (uint32_t y = x; y >= 10; y /= 10) il++;
-    if ((fmt & 0x20) && !x && d) il = 0;                        // "no leading zero": ".5"
-    const uint8_t len = (num < 0) + il + (d ? d + 1 : 0);
-    uint8_t *p = line + line_len + len;
-    for (uint8_t k = d; k; k--) { *--p = '0' + a % 10; a /= 10; }
-    if (d) *--p = '.';
-    for (uint8_t k = il; k; k--) { *--p = '0' + a % 10; a /= 10; }
-    if (num < 0) *--p = '-';
-    line_len += len;
+    const uint32_t x = a / power(d);                // the integer part
+    uint32_t decimals = a - x * power(d);
+    if (fmt & 0x10) {                               // trim: no zeros at the end of the decimals
+      if (!decimals) d = 0;
+      while (d) {
+        const uint32_t rest = decimals / 10;
+        if (rest * 10 != decimals) break;
+        decimals = rest;
+        d--;
+      }
+    }
+    if (x || !d || !(fmt & 0x20)) {                 // "no leading zero": ".5"
+      uint8_t n = 1;                                // digits of x: about log2 * log10(2)
+      if (x >= 10) {
+        n = uint8_t(((sizeof(long) * 8 - __builtin_clzl(static_cast<unsigned long>(x))) * 1233) >> 12);
+        n += x >= power(n);
+      }
+      print_digits(to, x, n);
+      to += n;
+    }
+    if (d) {
+      *to++ = '.';
+      print_digits(to, decimals, d);
+      to += d;
+    }
+    return to;
   }
 };
