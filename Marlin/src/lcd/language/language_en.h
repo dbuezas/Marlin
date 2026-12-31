@@ -622,6 +622,9 @@ namespace LanguageNarrow_en {
   LSTR MSG_LASER_PULSE_MS                 = _UxGT("Test Pulse ms");
   LSTR MSG_LASER_FIRE_PULSE               = _UxGT("Fire Pulse");
   LSTR MSG_FLOWMETER_FAULT                = _UxGT("Coolant Flow Fault");
+  LSTR MSG_LASER_DOOR_OPEN                = _UxGT("Laser Door Open");
+  LSTR MSG_LASER_LOCKED                   = _UxGT("Laser Locked");
+  LSTR MSG_LASER_UNLOCK                   = _UxGT("Unlock Laser");
   LSTR MSG_SPINDLE_TOGGLE                 = _UxGT("Toggle Spindle");
   LSTR MSG_SPINDLE_EVAC_TOGGLE            = _UxGT("Toggle Vacuum");
   LSTR MSG_SPINDLE_FORWARD                = _UxGT("Spindle Forward");
@@ -793,6 +796,7 @@ namespace LanguageNarrow_en {
   LSTR MSG_XATC_DONE                      = _UxGT("X-Twist Wizard Done!");
   LSTR MSG_XATC_UPDATE_Z_OFFSET           = _UxGT("Update Z-Offset to ");
   LSTR MSG_SOUND                          = _UxGT("Sound");
+  LSTR MSG_HDMI_SCREEN                    = _UxGT("HDMI Screen");
   LSTR MSG_TOP_LEFT                       = _UxGT("Touch Top Left");
   LSTR MSG_BOTTOM_LEFT                    = _UxGT("Touch Bottom Left");
   LSTR MSG_TOP_RIGHT                      = _UxGT("Touch Top Right");
