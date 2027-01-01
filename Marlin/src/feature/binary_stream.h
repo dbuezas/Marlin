@@ -55,7 +55,7 @@ static inline void binary_stream_copy(uint8_t *dst, const uint8_t *src, size_t n
 #if ENABLED(BINARY_STREAM_COMPRESSION)
   #if ENABLED(BINARY_FILE_TRANSFER_GCODE_DELTA)
     // G-code as templates and number differences (libs/gcode_delta.h): about 10 times smaller. It makes its lines in
-    // the decode buffer, which needs room for the rest of the last one.
+    // the buffer that fills, which needs room for the rest of the last one.
     #include "../libs/gcode_delta.h"
     #define BINARY_STREAM_MARGIN GCodeDelta::MARGIN
   #else
@@ -73,9 +73,22 @@ static inline void binary_stream_copy(uint8_t *dst, const uint8_t *src, size_t n
   #ifndef BINARY_FILE_TRANSFER_SD_BUFFER_SIZE
     #define BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 512
   #endif
-  static __attribute__((aligned(sizeof(size_t)))) uint8_t decode_buffers[BINARY_STREAM_DECODE_BUFFERS][BINARY_FILE_TRANSFER_SD_BUFFER_SIZE + BINARY_STREAM_MARGIN] = {};
+  #if defined(STM32H7xx) && defined(DTCM_SECTION)
+    #define BINARY_STREAM_STAGE_SIZE 512  // see below
+    #define BINARY_STREAM_BUFFER_MARGIN 0
+  #else
+    #define BINARY_STREAM_BUFFER_MARGIN BINARY_STREAM_MARGIN
+  #endif
+  static __attribute__((aligned(8))) uint8_t decode_buffers[BINARY_STREAM_DECODE_BUFFERS][BINARY_FILE_TRANSFER_SD_BUFFER_SIZE + BINARY_STREAM_BUFFER_MARGIN] = {};
   static uint8_t *decode_buffer = decode_buffers[0];  // the one that fills
   static constexpr size_t decode_size = BINARY_FILE_TRANSFER_SD_BUFFER_SIZE;
+  // Decoded G-code comes a line at a time, of any length. On the STM32H7 the lines are put together in DTCM first, and
+  // go to the decode buffer in whole aligned blocks: there each unaligned word costs two slow bus accesses, not one.
+  #ifdef BINARY_STREAM_STAGE_SIZE  // the decode buffer is a multiple of it
+    typedef uint64_t __attribute__((may_alias)) stage_word;
+    static BINARY_STREAM_FAST_RAM stage_word stage[(BINARY_STREAM_STAGE_SIZE + BINARY_STREAM_MARGIN + 7) / 8];
+    static BINARY_STREAM_FAST_RAM uint16_t staged;  // bytes in it. Used for every line
+  #endif
   // card.write() returns the count as int16_t: 32 KB comes back as -32768, so only -1 means an error
   static_assert(WITHIN(BINARY_FILE_TRANSFER_SD_BUFFER_SIZE, 512, 32768) && BINARY_FILE_TRANSFER_SD_BUFFER_SIZE % 512 == 0,
     "BINARY_FILE_TRANSFER_SD_BUFFER_SIZE must be 512 to 32768, a multiple of 512");
@@ -127,8 +140,17 @@ private:
     // only a real transfer: file_close() switches it off in the same case
     TERN_(BINARY_STREAM_DEFER_SD, if (!dummy_transfer) SDIO_DeferWrites(true));
     #if ENABLED(BINARY_STREAM_COMPRESSION)
+      #ifdef BINARY_STREAM_STAGE_SIZE
+        staged = 0;
+      #endif
       heatshrink_decoder_reset(&hsd);
-      TERN_(BINARY_FILE_TRANSFER_GCODE_DELTA, gcode_delta.reset(decode_buffer, decode_size));
+      #if ENABLED(BINARY_FILE_TRANSFER_GCODE_DELTA)
+        #ifdef BINARY_STREAM_STAGE_SIZE
+          gcode_delta.reset(reinterpret_cast<uint8_t*>(stage), BINARY_STREAM_STAGE_SIZE);
+        #else
+          gcode_delta.reset(decode_buffer, decode_size);
+        #endif
+      #endif
     #endif
     return true;
   }
@@ -145,9 +167,33 @@ private:
       return true;
     }
 
+    #ifdef BINARY_STREAM_STAGE_SIZE
+      // What is in the stage to the decode buffer. Before this only whole stages went there, so it is aligned.
+      __attribute__((optimize("no-tree-loop-distribute-patterns")))
+      static bool write_stage() {
+        stage_word *to = reinterpret_cast<stage_word*>(&decode_buffer[data_waiting]);
+        const stage_word *from = stage;
+        for (size_t n = (staged + 31U) / 32; n--; to += 4, from += 4) {
+          to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; to[3] = from[3];
+        }
+        data_waiting += staged;
+        staged = 0;
+        return data_waiting < decode_size || write_buffer();
+      }
+    #endif
+
     // Data for the file as it is, into the decode buffer: the SD card gets whole multi-block writes, not one
     // small write per packet
     static bool buffer_write(const uint8_t *p, size_t len) {
+      #ifdef BINARY_STREAM_STAGE_SIZE
+        while (len) {
+          const size_t k = _MIN(len, size_t(BINARY_STREAM_STAGE_SIZE) - staged);
+          binary_stream_copy(reinterpret_cast<uint8_t*>(stage) + staged, p, k);
+          staged += k; p += k; len -= k;
+          if (staged == BINARY_STREAM_STAGE_SIZE && !write_stage()) return false;
+        }
+        return true;
+      #endif
       while (len) {
         const size_t k = _MIN(len, decode_size - data_waiting);
         binary_stream_copy(&decode_buffer[data_waiting], p, k);
@@ -161,8 +207,13 @@ private:
   #if ENABLED(BINARY_FILE_TRANSFER_GCODE_DELTA)
     // The G-code delta decoder made n bytes in its buffer. Returns the buffer for the next ones, nullptr on a write error.
     static uint8_t* gcode_delta_out(const size_t n) {
-      data_waiting = n;
-      return data_waiting < decode_size || write_buffer() ? decode_buffer : nullptr;
+      #ifdef BINARY_STREAM_STAGE_SIZE
+        staged = n;
+        return write_stage() ? reinterpret_cast<uint8_t*>(stage) : nullptr;
+      #else
+        data_waiting = n;
+        return data_waiting < decode_size || write_buffer() ? decode_buffer : nullptr;
+      #endif
     }
   #endif
 
@@ -197,6 +248,9 @@ private:
     if (!dummy_transfer) {
       #if ENABLED(BINARY_STREAM_COMPRESSION)
         // flush any buffered data
+        #ifdef BINARY_STREAM_STAGE_SIZE
+          if (staged) write_stage();  // less than a whole one: the write follows below
+        #endif
         if (data_waiting && !write_buffer()) { TERN_(BINARY_STREAM_DEFER_SD, SDIO_DeferWrites(false)); return false; }
       #endif
       // the last deferred write has to be on the card before the file is closed
