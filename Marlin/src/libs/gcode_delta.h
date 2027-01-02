@@ -133,7 +133,7 @@ struct GCodeDelta {
 
   // Decode in[0..n). When the output buffer is full, put(size) takes it, and returns the buffer for what follows (it may
   // be the same) or nullptr on a write error. Returns false on a write error or bad data, and from then on. `back` says what
-  // was bad: 0: data in another format; more than GCODE_DELTA_MOVES: it needs a decoder that keeps more moves.
+  // was bad: 0: data in another format; more than GCODE_DELTA_MOVES: it needs a decoder with more RAM.
   template<typename Put>
   GCODE_DELTA_COLD bool decode(const uint8_t *in, size_t n, Put &&put) {
     uint8_t * const r = reinterpret_cast<uint8_t*>(rest);
@@ -350,7 +350,7 @@ GCODE_DELTA_COLD inline void GCodeDelta::escape(uint32_t w, uint8_t *to) {
     if (kind == 1) { to = reinterpret_cast<uint8_t*>(mem) + (w & 2047); w >>= 11; p += 11; }
     uint32_t k = w & 31;
     p += 5;
-    if (kind != 1) o += k; else if (to + k > reinterpret_cast<uint8_t*>(mem + WORDS)) { failed = true; return; }
+    if (kind != 1) o += k; else if (to + k > reinterpret_cast<uint8_t*>(mem + WORDS)) { back = PAST + 1; failed = true; return; }
     const uint32_t bits = kind == 2 ? 7 : 8;
     for (; k--; p += bits) *to++ = peek(p) & ((1 << bits) - 1);
   }
